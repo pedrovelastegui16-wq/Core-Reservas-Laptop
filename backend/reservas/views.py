@@ -19,9 +19,11 @@ from rest_framework.exceptions import (
     PermissionDenied as DRFPermissionDenied,
 )
 
+from cuentas.permisos import es_admin_plataforma
+from .services.informe_promociones import obtener_informe_promociones, obtener_informe_por_campaña
 # Modelos
 from complejos.models import Cancha, HorarioAtencion
-from cuentas.permisos import reservas_visibles
+from cuentas.permisos import reservas_visibles 
 from .serializers import ConsultaEstadisticasSerializer
 from .services.estadisticas import obtener_estadisticas_encuestas
 from .services.historial_estadisticas import obtener_estadisticas_historial
@@ -595,3 +597,29 @@ class ActualizarBeneficiosView(APIView):
                 "reglas_sin_campana"
             ]
         })
+
+class InformePromocionesView(APIView):
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if not es_admin_plataforma(request.user):
+            raise PermissionDenied("No tiene permisos para acceder a este recurso.")
+
+        resultado = obtener_informe_promociones()
+
+        return Response(resultado)
+
+
+class InformePromocionesPorCampanaView(APIView):
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if not es_admin_plataforma(request.user):
+            raise PermissionDenied("No tiene permisos para acceder a este recurso.")
+
+        resultado= obtener_informe_por_campaña()
+
+        return Response(resultado)
+        

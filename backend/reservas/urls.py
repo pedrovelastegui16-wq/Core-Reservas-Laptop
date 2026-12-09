@@ -19,6 +19,8 @@ from .views import (
     ActualizarBeneficiosView
 )
 
+from .views import InformePromocionesView, InformePromocionesPorCampanaView
+
 
 urlpatterns = [
     path("estadisticas/", MisEstadisticasView.as_view(), name="mis-estadisticas"),
@@ -90,6 +92,17 @@ urlpatterns = [
         name="mis-promociones"
     ),
 
+    path(
+        "informes/promociones/",
+        InformePromocionesView.as_view(),
+        name="informe-promociones"
+    ),
+
+    path(
+        "informe/promociones/campaña/",
+        InformePromocionesPorCampanaView.as_view(),
+        name="informe-promociones-campaña"
+    )
 
 ]
 
