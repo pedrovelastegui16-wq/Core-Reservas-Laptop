@@ -74,7 +74,7 @@ class Command(BaseCommand):
             ("FIEL15", "Premio por fidelidad", "R05", "15.00"),
         ]:
             guardar(Promocion(
-                codigo=codigo, nombre=nombre, regla_objetivo=regla,
+                codigo=codigo, nombre=nombre, regla_objetivo_id=regla,
                 descripcion="Campaña de demostración: descuento para tu próxima reserva.",
                 tipo_descuento="PORCENTAJE", valor_descuento=Decimal(valor),
                 fecha_inicio=ahora - timedelta(days=60), fecha_fin=ahora + timedelta(days=90),

@@ -34,7 +34,9 @@ export default function BeneficiosPage() {
       setMensaje(
         resultado.promociones_nuevas
           ? `Beneficios actualizados. Tienes ${resultado.promociones_nuevas} nuevas promociones.`
-          : 'Beneficios actualizados. Ya puedes revisar tus recomendaciones y promociones vigentes.'
+          : resultado.bloqueos?.length
+            ? 'Beneficios actualizados. Para recibir otro beneficio de una regla ya utilizada, debes completar el tiempo de espera y registrar nueva actividad relacionada.'
+            : 'Beneficios actualizados. Ya puedes revisar tus recomendaciones y promociones vigentes.'
       );
       carga.recargar();
     } catch (err) {

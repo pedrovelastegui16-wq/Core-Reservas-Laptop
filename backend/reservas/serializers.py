@@ -274,6 +274,7 @@ class RespuestaEncuestaSerializer(serializers.ModelSerializer):
 class RecomendacionClienteSerializer(
     serializers.ModelSerializer
 ):
+    regla = serializers.CharField(source="regla_id", read_only=True)
 
     class Meta:
         model = Recomendacion
@@ -326,7 +327,7 @@ class MiPromocionSerializer(
     )
 
     regla_objetivo = serializers.CharField(
-        source="promocion.regla_objetivo",
+        source="promocion.regla_objetivo_id",
         read_only=True
     )
 

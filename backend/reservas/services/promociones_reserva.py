@@ -6,9 +6,10 @@ from django.core.exceptions import (
     PermissionDenied
 )
 from django.db import transaction
+from django.contrib.auth import get_user_model
 from django.utils import timezone
 
-from reservas.models import AsignacionPromocion
+from reservas.models import AsignacionPromocion, Promocion
 
 from .cotizacion import cotizar_reserva
 from .reserva import confirmar_reserva
@@ -133,6 +134,13 @@ def confirmar_reserva_con_promocion(
         asignacion_id,
         cliente
     )
+
+    # 3. Confirmar utilizando el servicio original.
+    # Mismo orden de bloqueo que la asignación: cliente primero. La campaña
+    # serializa consumos de clientes distintos para respetar su cupo global.
+    get_user_model().objects.select_for_update().get(pk=cliente.pk)
+    Promocion.objects.select_for_update().get(pk=asignacion.promocion_id)
+    AsignacionPromocion.objects.select_for_update().get(pk=asignacion.pk)
 
     # 3. Confirmar utilizando el servicio original.
     # Este vuelve a validar horarios, precios,

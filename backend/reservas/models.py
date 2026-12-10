@@ -7,6 +7,8 @@ from django.core.exceptions import ValidationError
 
 from django.utils import timezone
 from decimal import Decimal
+from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator
+from .reglas_config import METRICAS_CHOICES, OPERADORES, ACCIONES, CATEGORIAS, validar_condicion
 
 
 
@@ -449,17 +451,76 @@ class RespuestaEncuesta(models.Model):
 
 
 
-class Recomendacion(models.Model):
+class Regla(models.Model):
+    codigo = models.CharField(max_length=30, unique=True, validators=[RegexValidator(r"^[A-Z][A-Z0-9_]*$", "Usa mayúsculas, números y guion bajo.")])
+    nombre = models.CharField(max_length=150)
+    descripcion = models.TextField(blank=True)
+    activa = models.BooleanField(default=True)
+    periodo_dias = models.PositiveSmallIntegerField(default=90, validators=[MinValueValidator(1), MaxValueValidator(365)])
+    prioridad = models.PositiveSmallIntegerField(default=2, validators=[MinValueValidator(1), MaxValueValidator(4)])
+    categoria = models.CharField(max_length=20, choices=CATEGORIAS)
+    titulo_recomendacion = models.CharField(max_length=150)
+    mensaje = models.TextField(help_text="Mensaje de la recomendación. Las condiciones y resultados se registran aparte.")
+    accion_sugerida = models.CharField(max_length=50, choices=ACCIONES)
+    permite_promocion = models.BooleanField(default=False)
+    vigencia_recomendacion_dias = models.PositiveSmallIntegerField(default=7, validators=[MinValueValidator(1), MaxValueValidator(365)])
+    espera_dias = models.PositiveSmallIntegerField(default=30, validators=[MinValueValidator(1), MaxValueValidator(365)], help_text="Días desde el último uso antes de otro beneficio de esta regla; también se exige nueva evidencia.")
+    personalizacion = models.CharField(max_length=20, choices=[("", "Mensaje general"), ("HORARIO", "Incluir franja preferida"), ("INSTALACIONES", "Adaptar a instalaciones")], blank=True)
 
-    REGLAS = [
-        ("R01", "Problema de precio"),
-        ("R02", "Problema de horario"),
-        ("R03", "Problema de ubicación"),
-        ("R04", "Mala experiencia"),
-        ("R05", "Fidelización"),
-        ("R06", "Cancelaciones recurrentes"),
-        ("R07", "Recomendación general"),
-    ]
+    class Meta:
+        ordering = ["prioridad", "codigo"]
+        verbose_name = "Regla"
+        constraints = [
+            models.CheckConstraint(condition=Q(periodo_dias__gte=1, periodo_dias__lte=365), name="regla_periodo_valido"),
+            models.CheckConstraint(condition=Q(prioridad__gte=1, prioridad__lte=4), name="regla_prioridad_valida"),
+            models.CheckConstraint(condition=Q(espera_dias__gte=1, espera_dias__lte=365), name="regla_espera_valida"),
+            models.CheckConstraint(condition=Q(vigencia_recomendacion_dias__gte=1, vigencia_recomendacion_dias__lte=365), name="regla_vigencia_valida"),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.pk and Regla.objects.filter(pk=self.pk).exclude(codigo=self.codigo).exists():
+            raise ValidationError({"codigo": "El código no se modifica; desactiva la regla y crea otra."})
+        for campo in ("nombre", "titulo_recomendacion", "mensaje"):
+            valor = (getattr(self, campo) or "").strip()
+            setattr(self, campo, valor)
+            if not valor:
+                raise ValidationError({campo: "Este campo no puede estar vacío."})
+        if self.permite_promocion and self.accion_sugerida not in ("EVALUAR_DESCUENTO", "EVALUAR_BENEFICIO_FIDELIDAD"):
+            raise ValidationError({"accion_sugerida": "Una regla promocionable necesita una acción de beneficio."})
+        if self.activa and self.permite_promocion:
+            from .services.campanas import campanas_con_cupo
+            if not campanas_con_cupo(self.codigo).exists():
+                raise ValidationError({"activa": "Para activar esta regla necesitas una campaña activa, vigente y con cupo. Guarda la regla desactivada, crea una promoción vinculada y luego actívala."})
+
+    def __str__(self):
+        return f"{self.codigo} — {self.nombre}"
+
+
+class CondicionRegla(models.Model):
+    regla = models.ForeignKey(Regla, on_delete=models.CASCADE, related_name="condiciones")
+    metrica = models.CharField(max_length=50, choices=METRICAS_CHOICES)
+    operador = models.CharField(max_length=3, choices=OPERADORES)
+    valor = models.CharField(max_length=50, help_text="Número o código de opción; porcentajes entre 0 y 100.")
+
+    class Meta:
+        ordering = ["pk"]
+        verbose_name = "Condición de regla"
+        verbose_name_plural = "Condiciones (deben cumplirse todas)"
+
+    def clean(self):
+        super().clean()
+        self.valor = (self.valor or "").strip()
+        try:
+            validar_condicion(self.metrica, self.operador, self.valor)
+        except ValidationError as error:
+            raise ValidationError({"valor": error.messages})
+
+    def __str__(self):
+        return f"{self.metrica} {self.operador} {self.valor}"
+
+
+class Recomendacion(models.Model):
 
     CATEGORIAS = [
         ("PRECIO", "Precio"),
@@ -477,10 +538,8 @@ class Recomendacion(models.Model):
         related_name="recomendaciones"
     )
 
-    regla = models.CharField(
-        max_length=3,
-        choices=REGLAS
-    )
+    regla = models.ForeignKey(Regla, to_field="codigo", db_column="regla", on_delete=models.PROTECT, related_name="recomendaciones")
+    evidencia = models.JSONField(default=dict, blank=True)
 
     categoria = models.CharField(
         max_length=20,
@@ -589,10 +648,8 @@ class EjecucionRegla(models.Model):
         related_name="ejecuciones_reglas"
     )
 
-    regla = models.CharField(
-        max_length=3,
-        choices=Recomendacion.REGLAS
-    )
+    regla = models.ForeignKey(Regla, to_field="codigo", db_column="regla", on_delete=models.PROTECT, related_name="ejecuciones")
+    evaluacion = models.JSONField(default=dict, blank=True)
 
     cumplida = models.BooleanField(
         default=False
@@ -673,7 +730,7 @@ class EjecucionRegla(models.Model):
                     "a otro cliente."
                 )
 
-            elif recomendacion.regla != self.regla:
+            elif recomendacion.regla_id != self.regla_id:
                 errores["recomendacion"] = (
                     "La regla no coincide con "
                     "la recomendación."
@@ -701,18 +758,7 @@ class Promocion(models.Model):
 
     
     
-    REGLAS_OBJETIVO = [
-        ("R01", "Precio elevado"),
-        ("R05", "Fidelización"),
-    ]
-
-
-    regla_objetivo = models.CharField(
-        max_length=3,
-        choices=REGLAS_OBJETIVO,
-        blank=True,
-        default=""
-    )
+    regla_objetivo = models.ForeignKey(Regla, to_field="codigo", db_column="regla_objetivo", on_delete=models.PROTECT, related_name="promociones", null=True, blank=True)
 
     
     nombre = models.CharField(
@@ -805,6 +851,13 @@ class Promocion(models.Model):
         if not self.codigo:
             errores["codigo"] = "El código es obligatorio."
 
+        if self.regla_objetivo_id and not self.regla_objetivo.permite_promocion:
+            errores["regla_objetivo"] = "Esta regla no permite promociones."
+        if self.pk and self.asignaciones.exists():
+            anterior = Promocion.objects.get(pk=self.pk)
+            if anterior.regla_objetivo_id != self.regla_objetivo_id:
+                errores["regla_objetivo"] = "No cambies la regla de una campaña ya asignada."
+
         # Validar el descuento
         if self.valor_descuento is not None:
 
@@ -886,6 +939,8 @@ class AsignacionPromocion(models.Model):
     motivo_asignacion = models.TextField(
         blank=True
     )
+    regla_origen = models.ForeignKey(Regla, to_field="codigo", on_delete=models.PROTECT, null=True, blank=True, related_name="beneficios")
+    evidencia = models.JSONField(default=dict, blank=True)
 
     estado = models.CharField(
         max_length=12,
@@ -983,6 +1038,15 @@ class AsignacionPromocion(models.Model):
         if self.promocion_id and self._state.adding:
 
             promocion = self.promocion
+
+            origen = promocion.regla_objetivo_id
+            if self.regla_origen_id and self.regla_origen_id != origen:
+                errores["regla_origen"] = "La regla de origen debe coincidir con la campaña."
+            self.regla_origen_id = origen
+            if self.recomendacion_id and origen and self.recomendacion.regla_id != origen:
+                errores["recomendacion"] = "La recomendación no corresponde a la regla de la campaña."
+            if self.recomendacion_id and not self.evidencia:
+                self.evidencia = self.recomendacion.evidencia
 
             if not promocion.activa:
                 errores["promocion"] = (

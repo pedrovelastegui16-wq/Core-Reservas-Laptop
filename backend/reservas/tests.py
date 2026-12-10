@@ -394,6 +394,8 @@ class CoreReservaTests(TestCase):
 
         datos.update(cambios)
 
+        if "regla_objetivo" in datos:
+            datos["regla_objetivo_id"] = datos.pop("regla_objetivo")
         return Promocion(**datos)
 
     def _preparar_cancelacion_precio(self):
@@ -442,6 +444,7 @@ class CoreReservaTests(TestCase):
 
         datos.update(cambios)
 
+        datos["regla_id"] = datos.pop("regla")
         return Recomendacion(**datos)
 
 
@@ -2333,7 +2336,7 @@ class CoreReservaTests(TestCase):
         self.assertIsNotNone(recomendacion.id)
 
         self.assertEqual(
-            recomendacion.regla,
+            recomendacion.regla_id,
             "R01"
         )
 
@@ -2376,7 +2379,7 @@ class CoreReservaTests(TestCase):
 
         ejecucion = EjecucionRegla(
             cliente=self.usuario,
-            regla="R01",
+            regla_id="R01",
             cumplida=True,
             detalle="Cancelación por precio y descuento.",
             recomendacion=recomendacion
@@ -2400,7 +2403,7 @@ class CoreReservaTests(TestCase):
 
         ejecucion = EjecucionRegla(
             cliente=self.usuario,
-            regla="R02",
+            regla_id="R02",
             cumplida=False,
             detalle="No existen problemas de horario.",
             recomendacion=None
@@ -2429,7 +2432,7 @@ class CoreReservaTests(TestCase):
 
         ejecucion = EjecucionRegla(
             cliente=otro,
-            regla="R01",
+            regla_id="R01",
             cumplida=True,
             detalle="Intento de relación con otro cliente.",
             recomendacion=recomendacion
@@ -2451,7 +2454,7 @@ class CoreReservaTests(TestCase):
 
         ejecucion = EjecucionRegla(
             cliente=self.usuario,
-            regla="R02",
+            regla_id="R02",
             cumplida=True,
             detalle="La regla no corresponde.",
             recomendacion=recomendacion
@@ -2834,7 +2837,7 @@ class CoreReservaTests(TestCase):
         )
 
         self.assertEqual(
-            asignacion.recomendacion.regla,
+            asignacion.recomendacion.regla_id,
             "R01"
         )
 
@@ -3651,7 +3654,7 @@ class CoreReservaTests(TestCase):
         )
 
         self.assertEqual(
-            promocion.regla_objetivo,
+            promocion.regla_objetivo_id,
             "R01"
         )
 
@@ -3787,6 +3790,7 @@ class CoreReservaTests(TestCase):
 
     def test_114_api_solo_mis_recomendaciones(self):
 
+        self._promocion_ejemplo(regla_objetivo="R01").save()
         mia = self._recomendacion_ejemplo()
         mia.full_clean()
         mia.save()
@@ -3821,6 +3825,7 @@ class CoreReservaTests(TestCase):
 
     def test_115_api_excluye_recomendaciones_vencidas(self):
 
+        self._promocion_ejemplo(regla_objetivo="R01").save()
         vigente = self._recomendacion_ejemplo()
         vigente.full_clean()
         vigente.save()

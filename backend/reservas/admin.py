@@ -3,7 +3,8 @@ from django.contrib import admin
 from django.contrib import messages
 from django.core.exceptions import ValidationError, PermissionDenied
 from cuentas.admin_mixins import ComplejoRestringidoAdminMixin
-from .forms import CancelacionActionForm
+from .forms import CancelacionActionForm, CondicionReglaForm, CondicionesReglaFormSet
+from .models import Regla, CondicionRegla
 from .services.cancelacion import cancelar_reserva
 
 from .models import (
@@ -294,6 +295,52 @@ class AdminSoloConsulta(admin.ModelAdmin):
         return False
 
 
+class CondicionReglaInline(admin.TabularInline):
+    model = CondicionRegla
+    form = CondicionReglaForm
+    formset = CondicionesReglaFormSet
+    extra = 1
+
+
+@admin.register(Regla)
+class ReglaAdmin(admin.ModelAdmin):
+    list_display = ("codigo", "nombre", "activa", "permite_promocion", "estado_campanas", "periodo_dias", "espera_dias", "prioridad")
+    list_filter = ("activa", "permite_promocion", "categoria")
+    search_fields = ("codigo", "nombre")
+    inlines = [CondicionReglaInline]
+    fieldsets = (
+        ("Regla", {"fields": ("codigo", "nombre", "descripcion", "activa", "periodo_dias", "prioridad")}),
+        ("Recomendación", {"fields": ("categoria", "titulo_recomendacion", "mensaje", "accion_sugerida", "personalizacion", "vigencia_recomendacion_dias")}),
+        ("Beneficios", {"fields": ("permite_promocion", "espera_dias"),
+                         "description": "Para reglas con descuento: guarda desactivada, crea una promoción vinculada y después activa la regla. Máximo un beneficio vigente por regla; tras usarlo, se exige espera y evidencia nueva."}),
+    )
+
+    @admin.display(description="Campañas")
+    def estado_campanas(self, obj):
+        from .services.campanas import campanas_con_cupo
+        if not obj.permite_promocion:
+            return "No requiere promociones"
+        return "Campaña disponible" if campanas_con_cupo(obj.codigo).exists() else "Sin campañas disponibles"
+
+    def get_changeform_initial_data(self, request):
+        datos = super().get_changeform_initial_data(request)
+        datos["activa"] = False
+        return datos
+
+    def change_view(self, request, object_id, form_url="", extra_context=None):
+        from .services.campanas import campanas_con_cupo
+        obj = self.get_object(request, object_id)
+        if request.method == "GET" and obj and obj.permite_promocion and not campanas_con_cupo(obj.codigo).exists():
+            self.message_user(request, "Esta regla no tiene campañas disponibles. Vincula una campaña activa, vigente y con cupo para poder activarla y entregar nuevos beneficios.", messages.WARNING)
+        return super().change_view(request, object_id, form_url, extra_context)
+
+    def get_readonly_fields(self, request, obj=None):
+        return ("codigo",) if obj else ()
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 
 @admin.register(Recomendacion)
 class RecomendacionAdmin(AdminSoloConsulta):
@@ -392,6 +439,7 @@ class EjecucionReglaAdmin(AdminSoloConsulta):
         "regla",
         "cumplida",
         "detalle",
+        "evaluacion",
         "recomendacion",
         "fecha_ejecucion",
     )
@@ -483,7 +531,14 @@ class PromocionAdmin(admin.ModelAdmin):
                 "regla_objetivo",
             )
 
+        if obj and obj.asignaciones.exists():
+            return ("regla_objetivo",)
         return ()
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "regla_objetivo":
+            kwargs["queryset"] = Regla.objects.filter(permite_promocion=True)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     def has_delete_permission(self, request, obj=None):
         return False

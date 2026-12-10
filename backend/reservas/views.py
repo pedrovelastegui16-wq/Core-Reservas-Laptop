@@ -454,7 +454,8 @@ class MisRecomendacionesView(APIView):
 
         ahora = timezone.now()
 
-        recomendaciones = Recomendacion.objects.filter(
+        from .services.campanas import recomendacion_visible
+        recomendaciones = Recomendacion.objects.select_related("regla", "cliente").filter(
             cliente=request.user,
             activa=True,
             vence_en__gt=ahora
@@ -465,7 +466,7 @@ class MisRecomendacionesView(APIView):
         )
 
         serializer = RecomendacionClienteSerializer(
-            recomendaciones,
+            [item for item in recomendaciones if recomendacion_visible(item, ahora)],
             many=True
         )
 
@@ -595,7 +596,8 @@ class ActualizarBeneficiosView(APIView):
             ],
             "reglas_sin_campana": resultado[
                 "reglas_sin_campana"
-            ]
+            ],
+            "bloqueos": resultado["bloqueos"],
         })
 
 class InformePromocionesView(APIView):
@@ -622,4 +624,3 @@ class InformePromocionesPorCampanaView(APIView):
         resultado= obtener_informe_por_campaña()
 
         return Response(resultado)
-        

@@ -34,7 +34,7 @@ def obtener_informe_por_campaña():
         .annotate(
             usuarios_asignados=Count("cliente_id", distinct=True),
             usuarios_utilizaron=Count("cliente_id",
-            filter=Q(estado="UTILIZADA"),Distinct=True)        
+            filter=Q(estado="UTILIZADA"),distinct=True)
         )
         .order_by("promocion__codigo")
     )

@@ -35,7 +35,8 @@ class RolesBackend(ModelBackend):
                 LECTURA_RESERVAS | GESTION_INSTALACIONES
                 | permisos_modelos("complejos", ("complejo",), ("view", "add", "change"))
                 | permisos_modelos("cuentas", ("usuario",), ("view", "add", "change"))
-                | permisos_modelos("reservas", ("promocion",), ("view", "add", "change"))
+                | permisos_modelos("reservas", ("promocion", "regla", "condicionregla"), ("view", "add", "change"))
+                | permisos_modelos("reservas", ("condicionregla",), ("delete",))
                 | permisos_modelos(
                     "reservas", ("recomendacion", "ejecucionregla", "asignacionpromocion"),
                     ("view",),
