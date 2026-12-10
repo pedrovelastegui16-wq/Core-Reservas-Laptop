@@ -9,3 +9,5 @@ dist/
 .npm-cache/
 .sites-runtime/
 backend/backups/
+.venv/
+backend/staticfiles/

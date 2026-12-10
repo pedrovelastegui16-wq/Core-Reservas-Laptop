@@ -3,6 +3,8 @@
 Aplicación con backend Django REST Framework y frontend React. Los clientes utilizan
 React para reservar y consultar su actividad; los administradores utilizan Django Admin.
 
+Para publicar la demo temporal, sigue [DESPLIEGUE.md](DESPLIEGUE.md).
+
 ## Ejecutar en Windows
 
 Se necesitan PostgreSQL configurado, el entorno virtual del backend y Node.js compatible

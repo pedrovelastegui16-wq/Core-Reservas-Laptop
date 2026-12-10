@@ -13,6 +13,8 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 from pathlib import Path
 import os
 from dotenv import load_dotenv
+from django.core.exceptions import ImproperlyConfigured
+import dj_database_url
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -25,9 +27,20 @@ load_dotenv(BASE_DIR / ".env")
 SECRET_KEY = 'django-insecure-qxbd@w###p9_9!epp(t2@6_jot3xob240w5n6^f0b7f3h0g_on'
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+EN_RENDER = os.getenv("RENDER", "").lower() == "true"
+DEBUG = os.getenv("DJANGO_DEBUG", "false" if EN_RENDER else "true").lower() in ("true", "1", "yes")
+if not DEBUG and not os.getenv("DJANGO_SECRET_KEY"):
+    raise ImproperlyConfigured("Configura DJANGO_SECRET_KEY para producción.")
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", SECRET_KEY)
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [
+    host.strip() for host in os.getenv(
+        "DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1"
+    ).split(",") if host.strip()
+]
+RENDER_HOSTNAME = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
+if RENDER_HOSTNAME and RENDER_HOSTNAME not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(RENDER_HOSTNAME)
 
 
 # Application definition
@@ -59,6 +72,7 @@ REST_FRAMEWORK = {
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    *([] if DEBUG else ['whitenoise.middleware.WhiteNoiseMiddleware']),
     'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -71,11 +85,23 @@ MIDDLEWARE = [
 # Orígenes del frontend local. En otro entorno se pueden indicar en el archivo .env.
 CORS_ALLOWED_ORIGINS = [
     origen.strip() for origen in os.getenv(
-        "FRONTEND_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+        "FRONTEND_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173" if DEBUG else ""
     ).split(",") if origen.strip()
 ]
 
 ROOT_URLCONF = 'config.urls'
+
+CSRF_TRUSTED_ORIGINS = [
+    origen.strip() for origen in os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origen.strip()
+]
+if RENDER_HOSTNAME:
+    CSRF_TRUSTED_ORIGINS.append(f"https://{RENDER_HOSTNAME}")
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+SECURE_SSL_REDIRECT = not DEBUG
+if EN_RENDER:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 TEMPLATES = [
     {
@@ -109,6 +135,12 @@ DATABASES = {
     }
 }
 
+
+if os.getenv("DATABASE_URL"):
+    DATABASES["default"] = dj_database_url.parse(
+        os.environ["DATABASE_URL"], conn_max_age=60, conn_health_checks=True,
+        ssl_require=os.getenv("DB_REQUIRE_SSL", "false" if DEBUG else "true").lower() in ("true", "1", "yes"),
+    )
 
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators
@@ -145,6 +177,14 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / "staticfiles"
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage" if DEBUG
+        else "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
